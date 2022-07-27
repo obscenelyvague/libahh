@@ -1244,6 +1244,7 @@ size_t ass_outline_construct(void *key, void *value, void *priv)
     case OUTLINE_GLYPH:
         {
             GlyphHashKey *k = &outline_key->u.glyph;
+            ass_font_lock(k->font);
             FT_Face face = k->font->faces[k->face_index];
             FT_Face primary_face = k->font->faces[0];
             // Keep underlines and strikethroughs continuous across fallback glyphs.
@@ -1251,13 +1252,18 @@ size_t ass_outline_construct(void *key, void *value, void *priv)
                 ass_face_set_size(primary_face, k->size);
             ass_face_set_size(face, k->size);
             if (!ass_font_get_glyph(k->font, k->face_index, k->glyph_index,
-                                    render_priv->settings.hinting))
+                                    render_priv->settings.hinting)) {
+                ass_font_unlock(k->font);
                 return 1;
+            }
             if (!ass_get_glyph_outline(&v->outline[0], &v->advance,
-                                       face, primary_face, k->flags))
+                                       face, primary_face, k->flags)) {
+                ass_font_unlock(k->font);
                 return 1;
+            }
             ass_font_get_asc_desc(k->font, k->face_index,
                                   &v->asc, &v->desc);
+            ass_font_unlock(k->font);
             break;
         }
     case OUTLINE_DRAWING:
