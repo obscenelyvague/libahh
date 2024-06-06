@@ -87,7 +87,11 @@ static bool render_context_init(RenderContext *state, ASS_Renderer *priv)
     if (!text_info_init(&state->text_info))
         return false;
 
-    if (!(state->shaper = ass_shaper_new(priv->cache.metrics_cache, priv->cache.face_size_metrics_cache)))
+    state->cache_client = ass_cache_client_create(&priv->cache.client_set);
+    if (!state->cache_client)
+        return false;
+
+    if (!(state->shaper = ass_shaper_new(priv->cache.metrics_cache, priv->cache.face_size_metrics_cache, state->cache_client)))
         return false;
 
     return ass_rasterizer_init(&priv->engine, &state->rasterizer, RASTERIZER_PRECISION);
@@ -151,6 +155,9 @@ ASS_Renderer *ass_renderer_init(ASS_Library *library)
         !priv->cache.face_size_metrics_cache || !priv->cache.metrics_cache)
         goto fail;
 
+    if (!ass_cache_client_set_init(&priv->cache.client_set))
+        goto fail;
+
     priv->cache.glyph_max = GLYPH_CACHE_MAX;
     priv->cache.bitmap_max_size = BITMAP_CACHE_MAX_SIZE;
     priv->cache.composite_max_size = COMPOSITE_CACHE_MAX_SIZE;
@@ -193,6 +200,7 @@ void ass_renderer_done(ASS_Renderer *render_priv)
     ass_cache_done(render_priv->cache.face_size_metrics_cache);
     ass_cache_done(render_priv->cache.metrics_cache);
     ass_cache_done(render_priv->cache.font_cache);
+    ass_cache_client_set_done(&render_priv->cache.client_set);
 
     if (render_priv->fontselect)
         ass_fontselect_free(render_priv->fontselect);
@@ -722,12 +730,12 @@ static void blend_vector_clip(RenderContext *state, ASS_Image *head)
 
     ASS_Vector pos;
     BitmapHashKey key;
-    key.outline = ass_cache_get(render_priv->cache.outline_cache, &ol_key, render_priv);
+    key.outline = ass_cache_get(render_priv->cache.outline_cache, state->cache_client, &ol_key, render_priv);
     if (!key.outline || !key.outline->valid ||
             !quantize_transform(m, &pos, NULL, true, &key))
         return;
 
-    Bitmap *clip_bm = ass_cache_get(render_priv->cache.bitmap_cache, &key, state);
+    Bitmap *clip_bm = ass_cache_get(render_priv->cache.bitmap_cache, state->cache_client, &key, state);
     if (!clip_bm)
         return;
 
@@ -1183,7 +1191,7 @@ get_outline_glyph(RenderContext *state, GlyphInfo *info)
     if (info->drawing_text.str) {
         key.type = OUTLINE_DRAWING;
         key.u.drawing.text = info->drawing_text;
-        val = ass_cache_get(priv->cache.outline_cache, &key, priv);
+        val = ass_cache_get(priv->cache.outline_cache, state->cache_client, &key, priv);
         if (!val || !val->valid)
             return;
 
@@ -1206,7 +1214,7 @@ get_outline_glyph(RenderContext *state, GlyphInfo *info)
         k->italic = info->italic;
         k->flags = info->flags;
 
-        val = ass_cache_get(priv->cache.outline_cache, &key, priv);
+        val = ass_cache_get(priv->cache.outline_cache, state->cache_client, &key, priv);
         if (!val || !val->valid)
             return;
 
@@ -1421,7 +1429,7 @@ get_bitmap_glyph(RenderContext *state, GlyphInfo *info,
     if (!quantize_transform(m, pos, offset, first, &key))
         return;
 
-    info->bm = ass_cache_get(render_priv->cache.bitmap_cache, &key, state);
+    info->bm = ass_cache_get(render_priv->cache.bitmap_cache, state->cache_client, &key, state);
     if (!info->bm || !info->bm->buffer)
         info->bm = NULL;
 
@@ -1540,12 +1548,12 @@ get_bitmap_glyph(RenderContext *state, GlyphInfo *info,
         }
     }
 
-    key.outline = ass_cache_get(render_priv->cache.outline_cache, &ol_key, render_priv);
+    key.outline = ass_cache_get(render_priv->cache.outline_cache, state->cache_client, &ol_key, render_priv);
     if (!key.outline || !key.outline->valid ||
             !quantize_transform(m, pos_o, offset, false, &key))
         return;
 
-    info->bm_o = ass_cache_get(render_priv->cache.bitmap_cache, &key, state);
+    info->bm_o = ass_cache_get(render_priv->cache.bitmap_cache, state->cache_client, &key, state);
     if (!info->bm_o || !info->bm_o->buffer) {
         info->bm_o = NULL;
         *pos_o = *pos;
@@ -2593,7 +2601,7 @@ static void render_and_combine_glyphs(RenderContext *state,
             key.bitmaps[j].pos_o.y -= info->y;
         }
 
-        CompositeHashValue *val = ass_cache_get(render_priv->cache.composite_cache, &key, state);
+        CompositeHashValue *val = ass_cache_get(render_priv->cache.composite_cache, state->cache_client, &key, state);
         if (!val)
             continue;
 
