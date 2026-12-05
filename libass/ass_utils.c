@@ -68,16 +68,39 @@ char *ass_strndup_fallback(const char *s, size_t n)
 #if __has_builtin(__builtin_ia32_pmovmskb128) && defined(__SSE2__)
 #define VEC_ANY_ZERO(x) (__builtin_ia32_pmovmskb128((x) == 0) != 0)
 #define VECTOR_SIZE 16
-#elif __has_builtin(__builtin_neon_vminvq_u8) && defined(__ARM_NEON__)
-#define VEC_ANY_ZERO(x) (__builtin_neon_vminvq_u8(x) == 0)
-#define VECTOR_SIZE 16
-#elif __has_builtin(__builtin_aarch64_reduc_umin_scal_v16qi_uu) && defined(__ARM_NEON__)
+#elif __has_builtin(__builtin_aarch64_reduc_umin_scal_v16qi_uu) && defined(__aarch64__)
 #define VEC_ANY_ZERO(x) (__builtin_aarch64_reduc_umin_scal_v16qi_uu(x) == 0)
 #define VECTOR_SIZE 16
+#elif defined(__ARM_NEON__)
+// Clang knows __builtin_neon_vminvq_u8 on 32-bit ARM but cannot emit code for
+// it ("cannot compile this builtin function yet"), so recover the same answer
+// without target-specific builtins. Mask lanes are either 0x00 or 0xFF, hence
+// "some lane is zero" means some byte of the mask is zero.
+#define VEC_ANY_ZERO(x) vec_any_zero(x)
+#define VECTOR_SIZE 16
+#define VEC_ANY_ZERO_FROM_WORDS 1
 #endif
 
 #ifdef VEC_ANY_ZERO
 typedef unsigned char CheckVector __attribute__ ((vector_size(VECTOR_SIZE)));
+#endif
+
+#ifdef VEC_ANY_ZERO_FROM_WORDS
+static inline bool vec_any_zero(CheckVector mask)
+{
+    unsigned long long words[VECTOR_SIZE / sizeof(unsigned long long)];
+    memcpy(words, &mask, sizeof(words));
+    for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+        // and the 8 bytes of this word together into its lowest byte
+        unsigned long long word = words[i];
+        word &= word >> 32;
+        word &= word >> 16;
+        word &= word >> 8;
+        if (!(word & 0xFF))
+            return true;
+    }
+    return false;
+}
 #endif
 
 #endif // __has_attribute(vector_size)
