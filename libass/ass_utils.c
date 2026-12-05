@@ -123,7 +123,7 @@ char *ass_strchrnul(const char *s, int c)
 {
 #if ALIGNED_OVERREADS_SAFE && !defined(__GLIBC__)
     for (; (uintptr_t)s % sizeof(CheckVector); s++) {
-        if (!*s || *s == c)
+        if (!*s || (unsigned char)*s == (unsigned char)c)
             return (char*)s;
     }
 
@@ -142,7 +142,7 @@ char *ass_strchrnul(const char *s, int c)
 #ifdef HAVE_STRCHRNUL
     return strchrnul(s, c);
 #else // HAVE_STRCHRNUL
-    while (*s && *s != c)
+    while (*s && (unsigned char)*s != (unsigned char)c)
         s++;
 
     return (char*)s;
